@@ -1,3 +1,10 @@
-/* Điền cấu hình Firebase để bật đăng nhập trên bản GitHub Pages.
-   Để null thì web lưu dữ liệu trên trình duyệt (và dùng bộ nhớ của Claude khi mở trên claude.ai). */
-window.FIREBASE_CONFIG = null;
+/* Cấu hình Firebase cho bản GitHub Pages (đăng nhập Google + lưu tiến trình trên Firestore).
+   Khi mở trên claude.ai, web dùng bộ nhớ của Claude và bỏ qua cấu hình này. */
+window.FIREBASE_CONFIG = {
+  apiKey: "AIzaSyB-iRLmYcupm9ev5fvKjLpK3ej8K_bxSrU",
+  authDomain: "hoc-hanh-9b938.firebaseapp.com",
+  projectId: "hoc-hanh-9b938",
+  storageBucket: "hoc-hanh-9b938.firebasestorage.app",
+  messagingSenderId: "187332039466",
+  appId: "1:187332039466:web:640bdfe70f2405c8f1c453"
+};
