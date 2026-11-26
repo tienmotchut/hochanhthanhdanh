@@ -23,6 +23,7 @@ LAYOUT: top bar with tabs and search, left brush rail, one column of cards up to
 --sh:0 1px 2px rgba(15,40,80,.06),0 8px 24px rgba(15,40,80,.07);--r:18px}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
 html{scroll-padding-top:120px}
 body{margin:0;background:linear-gradient(180deg,var(--bg),var(--bg2) 520px);background-attachment:fixed;color:var(--ink);font:16px/1.55 Lexend,system-ui,sans-serif;overflow-x:clip;min-height:100vh}
 .hz{font-family:"Noto Serif SC","Songti SC",serif}
@@ -190,6 +191,7 @@ details summary{cursor:pointer;color:var(--pri);font-weight:500}
   <nav class="tabs" id="tabs">
     <a href="#home">Tổng quan</a><a href="#gmat">Đề GMAT</a><a href="#stats">Thống kê</a><a href="#vocab">Từ vựng</a><a href="#zh">Tiếng Trung</a><a href="#rewards">Phần thưởng</a>
   </nav>
+  <button class="btn sm ghost" id="authBtn" hidden>Đăng nhập</button>
   <div class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
     <input id="q" type="search" placeholder="Tìm đề, câu hỏi, từ vựng, chữ Hán…" autocomplete="off" aria-label="Tìm kiếm"><div id="sres" role="listbox"></div></div>
 </div></header>
@@ -206,6 +208,7 @@ details summary{cursor:pointer;color:var(--pri);font-weight:500}
 <div id="toast" role="status"></div>
 <div id="tip"></div>
 <script src="https://cdn.jsdelivr.net/npm/hanzi-writer@3.7.2/dist/hanzi-writer.min.js"></script>
+<script src="firebase-config.js"></script>
 <script src="content.js"></script>
 <script src="app.js"></script>
 <script src="zh.js"></script>

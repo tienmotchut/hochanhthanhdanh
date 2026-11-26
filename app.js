@@ -58,28 +58,60 @@ const putItem = (o, delay = 300) => { if (!o.id) o.id = o.kind + '-' + uid(); ST
 const delItem = id => { delete ST.items[id]; lsSave(); if (base) write(id, () => base.doc(id).delete()); updBank(); };
 const S = window.S = { saveCore: () => saveDoc('core'), saveZh: () => saveDoc('zh', 2500), putItem, delItem };
 
+async function loadBase(b) {
+  base = b;
+  const timer = new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 10000));
+  const snap = await Promise.race([base.limit(1000).get(), timer]);
+  if (!snap.empty) {
+    ST.items = {};
+    for (const doc of snap.docs) {
+      const v = doc.data(); if (!v) continue;
+      if (doc.id === 'core') { const { kind, ...rest } = v; Object.assign(ST.core, rest); }
+      else if (doc.id === 'zh') { const { kind, ...rest } = v; ST.zh = Object.assign({ cards: {} }, rest); }
+      else ST.items[doc.id] = JSON.parse(JSON.stringify(v));
+    }
+  } else if (Object.keys(ST.items).length || Object.keys(ST.core.daily).length) {
+    saveDoc('core', 10); saveDoc('zh', 10); for (const k in ST.items) saveDoc(k, 50); // first sync of local data
+  }
+  ST.mode = 'cloud';
+}
+/* Firebase (used on GitHub Pages, outside Claude) */
+const loadScript = src => new Promise((ok, err) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = err; document.head.appendChild(s); });
+const fbWrap = col => ({ // Firestore cannot hold nested arrays, so each document is stored as JSON text
+  limit: n => ({ get: async () => { const q = await col.limit(n).get(); return { empty: q.empty, docs: q.docs.map(d => ({ id: d.id, data: () => { const x = d.data(); try { return JSON.parse(x.v); } catch (e) { return null; } } })) }; } }),
+  doc: id => ({ set: body => col.doc(id).set({ v: JSON.stringify(body), t: Date.now() }), delete: () => col.doc(id).delete() })
+});
+async function initFirebase() {
+  const btn = $('#authBtn');
+  const V = 'https://www.gstatic.com/firebasejs/10.12.2/';
+  await loadScript(V + 'firebase-app-compat.js'); await loadScript(V + 'firebase-auth-compat.js'); await loadScript(V + 'firebase-firestore-compat.js');
+  firebase.initializeApp(window.FIREBASE_CONFIG);
+  const auth = firebase.auth(), fs = firebase.firestore();
+  btn.hidden = false;
+  return new Promise(done => {
+    let first = true;
+    auth.onAuthStateChanged(async user => {
+      if (user) {
+        btn.textContent = 'Đăng xuất'; btn.title = user.email || '';
+        btn.onclick = async () => { await auth.signOut(); try { localStorage.removeItem(LS); } catch (e) { } location.reload(); };
+        try { await loadBase(fbWrap(fs.collection('users').doc(user.uid).collection('items'))); ST.who = user.displayName || user.email; } catch (e) { console.warn(e); toast('Chưa tải được dữ liệu tài khoản'); }
+        if (!first) { ST.ready = true; updBank(); route(); }
+      } else {
+        btn.textContent = 'Đăng nhập'; btn.title = 'Đăng nhập bằng Google để lưu tiến trình trên mọi thiết bị';
+        btn.onclick = () => auth.signInWithPopup(new firebase.auth.GoogleAuthProvider()).catch(e => toast('Đăng nhập chưa được: ' + (e.message || e.code)));
+      }
+      if (first) { first = false; done(); }
+    });
+  });
+}
 async function initStore() {
   lsLoad();
   try {
-    const [d, u] = await Promise.all([claude.use('db'), claude.use('user')]);
-    const id = u ? await u.id() : null;
-    if (d && id) {
-      db = d; base = db.collection('data/users/' + id);
-      const timer = new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 10000));
-      const snap = await Promise.race([base.limit(1000).get(), timer]);
-      if (!snap.empty) {
-        ST.items = {};
-        for (const doc of snap.docs) {
-          const v = doc.data(); if (!v) continue;
-          if (doc.id === 'core') { const { kind, ...rest } = v; Object.assign(ST.core, rest); }
-          else if (doc.id === 'zh') { const { kind, ...rest } = v; ST.zh = Object.assign({ cards: {} }, rest); }
-          else ST.items[doc.id] = JSON.parse(JSON.stringify(v));
-        }
-      } else if (Object.keys(ST.items).length || Object.keys(ST.core.daily).length) {
-        // first sync of local data
-        saveDoc('core', 10); saveDoc('zh', 10); for (const k in ST.items) saveDoc(k, 50);
-      }
-      ST.mode = 'cloud';
+    if (window.FIREBASE_CONFIG && window.FIREBASE_CONFIG.apiKey && !window.claude) await initFirebase();
+    else {
+      const [d, u] = await Promise.all([claude.use('db'), claude.use('user')]);
+      const id = u ? await u.id() : null;
+      if (d && id) { db = d; await loadBase(db.collection('data/users/' + id)); }
     }
   } catch (e) { console.warn('store', e); }
   if (!ST.core.rew) ST.core.rew = JSON.parse(JSON.stringify(DEF_REW));
@@ -294,7 +326,7 @@ views.home = root => {
       <div class="row" style="margin-bottom:10px"><div><h1>Chuỗi ${streak()} ngày</h1><p class="mut" style="margin:0">Mỗi ô là một ngày học. Hôm nay: <b id="liveMin">${fmtMin(t.g + t.z)}</b></p></div><span class="sp"></span>
       <div class="seg" id="heatSeg">${[['all', 'Tất cả'], ['g', 'GMAT'], ['z', 'Tiếng Trung']].map(([k, n]) => `<button data-hk="${k}" class="${heatK === k ? 'on' : ''}">${n}</button>`).join('')}</div></div>
       ${heatHTML()}
-      <div class="row" style="margin-top:8px"><span class="small mut">${ST.mode === 'cloud' ? 'Dữ liệu được lưu vào tài khoản của bạn.' : 'Dữ liệu đang lưu trên trình duyệt này.'}</span><span class="sp"></span>
+      <div class="row" style="margin-top:8px"><span class="small mut">${ST.mode === 'cloud' ? 'Dữ liệu được lưu vào tài khoản của bạn' + (ST.who ? ' (' + esc(ST.who) + ')' : '') + '.' : 'Dữ liệu đang lưu trên trình duyệt này.' + (window.FIREBASE_CONFIG && window.FIREBASE_CONFIG.apiKey ? ' Đăng nhập để lưu trên mọi thiết bị.' : '')}</span><span class="sp"></span>
       <div class="legend">Ít <i style="background:var(--h0)"></i><i style="background:var(--h1)"></i><i style="background:var(--h2)"></i><i style="background:var(--h3)"></i><i style="background:var(--h4)"></i> 60+ phút</div></div>
       <div class="kpis">
         <div class="kpi"><div class="v">${fmtMin(avgDays(7))}</div><div class="k">TB mỗi ngày, 7 ngày qua</div></div>
