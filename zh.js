@@ -33,12 +33,72 @@ function animate(el, text, size = 150) {
   });
 }
 /* speech */
-function speak(t) {
+function speak(t, rate = .8) {
   try {
-    const u = new SpeechSynthesisUtterance(t); u.lang = 'zh-CN'; u.rate = .8;
+    const u = new SpeechSynthesisUtterance(t); u.lang = 'zh-CN'; u.rate = rate;
     const v = speechSynthesis.getVoices().find(v => /zh[-_]CN|cmn|Chinese/i.test(v.lang + v.name)); if (v) u.voice = v;
     speechSynthesis.cancel(); speechSynthesis.speak(u);
   } catch (e) { toast('Trình duyệt này chưa hỗ trợ đọc tiếng Trung'); }
+}
+/* pronunciation: listen to the learner and score each character */
+let DICT = null; // Claude dictation namespace, resolved ahead of the click
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const canListen = () => !!(DICT || SR);
+let charPy = null;
+const pyOf = c => { if (!charPy) { charPy = new Map(); for (const w of WORDS || []) if ([...w.w].length === 1) charPy.set(w.w, w.n); } return charPy.get(c); };
+function scorePron(target, heard) {
+  const T = [...target].filter(isHan), H = [...heard].filter(isHan);
+  const n = T.length, m = H.length, L = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
+  const eq = (a, b) => a === b ? 2 : (pyOf(a) && pyOf(a) === pyOf(b)) ? 1 : 0;
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[i][j] = eq(T[i], H[j]) ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+  const marks = new Array(n).fill(0); let i = 0, j = 0;
+  while (i < n && j < m) { const e = eq(T[i], H[j]); if (e && L[i][j] === L[i + 1][j + 1] + 1) { marks[i] = e; i++; j++; } else if (L[i + 1][j] >= L[i][j + 1]) i++; else j++; }
+  const sc = n ? marks.reduce((t, x) => t + (x === 2 ? 1 : x === 1 ? .8 : 0), 0) / n : 0;
+  return { T, marks, sc };
+}
+function listen(onText, onDone) {
+  let txt = '', live = '';
+  const push = () => onText((txt + live).trim());
+  if (DICT) {
+    const offs = [DICT.onPartial(e => { live = e.text; push(); }), DICT.onFinal(e => { txt += e.text; live = ''; push(); })];
+    const fin = () => { offs.forEach(f => f()); onDone(txt + live); };
+    DICT.start({ language: 'zh' }).catch(e => { offs.forEach(f => f()); onDone(null, e.code); });
+    return () => DICT.stop().then(fin, fin);
+  }
+  const r = new SR(); r.lang = 'zh-CN'; r.interimResults = true; r.continuous = false;
+  let done = false;
+  r.onresult = e => { txt = ''; live = ''; for (const x of e.results) { if (x.isFinal) txt += x[0].transcript; else live += x[0].transcript; } push(); };
+  r.onerror = e => { if (!done) { done = true; onDone(null, e.error); } };
+  r.onend = () => { if (!done) { done = true; onDone(txt + live); } };
+  try { r.start(); } catch (e) { done = true; onDone(null, 'start'); }
+  return () => r.stop();
+}
+/* a reusable read-aloud card: listen, record, score */
+function pronCard(el, zh, py, onScore) {
+  el.innerHTML = `<div class="hz" style="font-size:clamp(28px,5vw,40px);line-height:1.5;letter-spacing:.04em">${esc(zh)}</div>
+  <div class="small" style="color:var(--pri);margin:4px 0 10px">${esc(py || '')}</div>
+  <div class="row"><button class="btn sm ghost" data-p="l">Nghe mẫu</button><button class="btn sm ghost" data-p="s">Nghe chậm</button>
+  ${canListen() ? '<button class="btn sm" data-p="r">Bấm rồi đọc to</button>' : '<span class="small mut">Trình duyệt này chưa cho ghi âm. Hãy mở bằng Chrome hoặc Edge để được chấm phát âm.</span>'}</div>
+  <p class="small mut" data-p="h" style="min-height:1.5em;margin:10px 0 0"></p><div data-p="res"></div>`;
+  const q = k => el.querySelector(`[data-p="${k}"]`);
+  q('l').onclick = () => speak(zh, .85); q('s').onclick = () => speak(zh, .5);
+  const btn = q('r'); if (!btn) return;
+  let stop = null;
+  btn.onclick = () => {
+    if (stop) { btn.textContent = 'Đang chấm…'; btn.disabled = true; const st = stop; stop = null; st(); return; }
+    q('res').innerHTML = ''; q('h').textContent = 'Đang nghe… đọc xong bấm "Dừng & chấm".';
+    btn.textContent = 'Dừng & chấm';
+    stop = listen(t => { q('h').textContent = 'Nghe được: ' + t; }, (heard, err) => {
+      stop = null; btn.disabled = false; btn.textContent = 'Đọc lại';
+      if (heard == null) { q('h').textContent = err === 'not-allowed' || err === 'not_granted' ? 'Chưa được phép dùng micro. Hãy cho phép micro rồi thử lại.' : 'Chưa nghe được (' + err + '). Thử lại nhé.'; return; }
+      const r = scorePron(zh, heard), pc = Math.round(r.sc * 100);
+      q('h').textContent = 'Nghe được: ' + (heard.trim() || '(không có tiếng)');
+      q('res').innerHTML = `<div class="ex"><div class="row"><span class="big" style="color:${pc >= 80 ? 'var(--ok)' : pc >= 50 ? 'var(--warn)' : 'var(--bad)'}">${pc}%</span><span class="small">${pc >= 80 ? 'Phát âm tốt!' : pc >= 50 ? 'Khá rồi, nghe mẫu và đọc lại các chữ đỏ.' : 'Nghe chậm vài lần rồi đọc lại nhé.'}</span></div>
+      <div class="hz" style="font-size:30px;margin-top:6px">${r.T.map((c, i) => `<span style="color:${r.marks[i] === 2 ? 'var(--ok)' : r.marks[i] === 1 ? 'var(--warn)' : 'var(--bad)'}">${esc(c)}</span>`).join('')}</div>
+      <div class="small mut">Xanh: đúng · Vàng: đúng âm nhưng máy nhận thành chữ đồng âm · Đỏ: chưa nghe ra</div></div>`;
+      onScore && onScore(r.sc);
+    });
+  };
 }
 /* cards */
 const cards = () => ST.zh.cards ||= {};
@@ -56,9 +116,12 @@ function detail(x) {
   <div class="row"><button class="btn sm" id="dSpk">Phát âm</button><button class="btn sm ghost" id="dAnim">Xem lại thứ tự nét</button><button class="btn sm ghost" id="dQuiz">Tập viết</button><button class="btn sm ${inCard ? 'line' : 'ghost'}" id="dCard">${inCard ? '✓ Trong thẻ ôn' : 'Thêm vào thẻ ôn'}</button></div>
   <h3 style="margin-top:16px">Thứ tự nét</h3><p class="small mut" style="margin-top:-4px">Bấm vào ô để xem lại. Màu cam là bộ thủ.</p><div class="strokes" id="dStr"></div><p id="dQRes" class="small"></p>
   ${ex ? `<h3 style="margin-top:16px">Ví dụ</h3><div class="ex brushable"><div class="hz" style="font-size:20px">${esc(ex.zh)}</div><div class="small" style="color:var(--pri)">${esc(ex.py)}</div><div class="small">${esc(ex.vi)}</div></div>` : ''}
+  <h3 style="margin-top:16px">Luyện phát âm</h3><div class="row" style="margin-bottom:8px"><button class="chip on" data-pt="w">Từ</button>${ex ? '<button class="chip" data-pt="s">Câu ví dụ</button>' : ''}</div><div id="dPron"></div>
   ${x.mn ? `<h3 style="margin-top:16px">Cách nhớ & ý nghĩa sâu xa</h3><div class="pre small brushable" style="line-height:1.7">${esc(x.mn)}</div>` : ''}
   <h3 style="margin-top:16px">Luyện dùng từ</h3><textarea id="dUse" placeholder="Đặt một câu tiếng Trung có ${esc(x.w)}…" style="min-height:70px"></textarea><div class="row" style="margin-top:8px"><button class="btn sm" id="dUseOk">Nhờ Claude nhận xét</button></div><div id="dUseOut" class="ex" style="display:none"></div>`);
   let ws = animate($('#dStr', m), x.w);
+  const pr = k => { $$('[data-pt]', m).forEach(b => b.classList.toggle('on', b.dataset.pt === k)); pronCard($('#dPron', m), k === 's' ? ex.zh : x.w, k === 's' ? ex.py : x.p, v => grade(x.w, v >= .8)); };
+  pr('w'); $$('[data-pt]', m).forEach(b => { b.onclick = () => pr(b.dataset.pt); });
   $('#dSpk', m).onclick = () => speak(x.w);
   $('#dAnim', m).onclick = () => { ws = animate($('#dStr', m), x.w); };
   $('#dQuiz', m).onclick = () => quizChars($('#dStr', m), x.w, mist => { $('#dQRes', m).textContent = `Xong! Sai ${mist} nét.`; grade(x.w, mist <= 3); });
@@ -98,6 +161,7 @@ function radDetail(r) {
 let tab = 'rad', lvl = 1, filt = '', shown = 60, pMode = 'nghia', pLvl = 1;
 views.zh = async root => {
   setTrack('z');
+  if (!DICT && window.claude) claude.use('dictation').then(d => { if (d) DICT = d; }).catch(() => { });
   const c = cards(), due = Object.entries(c).filter(([, v]) => (v.due || 0) <= Date.now());
   root.innerHTML = `<div class="row"><div><h1>Tiếng Trung</h1><p class="mut" style="margin:0">48 bộ thủ và ${WORDS ? WORDS.length.toLocaleString('vi') : '4.698'} từ HSK 1–6 từ bảng của bạn, kèm thứ tự nét, cách nhớ và luyện tập.</p></div></div>
   <div class="kpis"><div class="kpi"><div class="v">${Object.keys(c).length}</div><div class="k">Từ trong thẻ ôn</div></div><div class="kpi"><div class="v">${due.length}</div><div class="k">Đến hạn ôn</div></div><div class="kpi"><div class="v">${Object.values(c).filter(v => v.box >= 4).length}</div><div class="k">Đã thuộc</div></div><div class="kpi"><div class="v">${(() => { const d = dayStatus('z'); return d.n ? Math.round(d.acc) + '%' : '–'; })()}</div><div class="k">Chính xác hôm nay</div></div></div>
@@ -137,7 +201,7 @@ views.zh = async root => {
     draw();
   } else practice(zb, root);
 };
-const MODES = [['nghia', 'Kiểm tra nghĩa'], ['pinyin', 'Chọn pinyin'], ['cau', 'Nhận diện từ trong câu'], ['doc', 'Luyện đọc'], ['viet', 'Luyện viết'], ['dung', 'Luyện cách dùng']];
+const MODES = [['nghia', 'Kiểm tra nghĩa'], ['pinyin', 'Chọn pinyin'], ['cau', 'Nhận diện từ trong câu'], ['doc', 'Luyện đọc'], ['noi', 'Luyện phát âm từ'], ['noicau', 'Luyện phát âm câu'], ['viet', 'Luyện viết'], ['dung', 'Luyện cách dùng']];
 function practice(zb, root) {
   const c = cards();
   zb.innerHTML = `<div class="card"><div class="row">${MODES.map(([k, n]) => `<button class="chip ${pMode === k ? 'on' : ''}" data-pm="${k}">${n}</button>`).join('')}</div>
@@ -147,8 +211,9 @@ function practice(zb, root) {
   const pz = $('#pz');
   if (src.length < 4) { pz.innerHTML = '<div class="empty">Cần ít nhất 4 từ. Chọn một cấp HSK hoặc thêm từ vào thẻ ôn.</div>'; return; }
   const withEx = src.filter(w => { const e = splitEx(w.ex); return e && e.zh.includes(w.w) && e.zh.length > w.w.length + 2; });
-  if ((pMode === 'cau' || pMode === 'doc') && withEx.length < 4) { pz.innerHTML = '<div class="empty">Nguồn này có quá ít câu ví dụ. Chọn cấp HSK khác.</div>'; return; }
-  const pool = shuffle(pMode === 'cau' || pMode === 'doc' ? withEx : pMode === 'viet' ? src.filter(w => [...w.w].filter(isHan).length <= 2) : src).slice(0, 10);
+  const exMode = pMode === 'cau' || pMode === 'doc' || pMode === 'noicau';
+  if (exMode && withEx.length < 4) { pz.innerHTML = '<div class="empty">Nguồn này có quá ít câu ví dụ. Chọn cấp HSK khác.</div>'; return; }
+  const pool = shuffle(exMode ? withEx : pMode === 'viet' ? src.filter(w => [...w.w].filter(isHan).length <= 2) : src).slice(0, 10);
   let i = 0, sc = 0;
   const end = () => { pz.innerHTML = `<div class="card" style="text-align:center"><h2>Đúng ${sc}/${pool.length} (${pct(sc, pool.length)}%)</h2><p class="mut">Kết quả đã tính vào độ chính xác hôm nay và phần thưởng.</p><button class="btn" id="again">Làm bài mới</button></div>`; $('#again').onclick = () => practice(zb, root); };
   const mcq = (prompt, opts, correct, after) => {
@@ -173,6 +238,12 @@ function practice(zb, root) {
       pz.innerHTML = `<div class="card"><p class="small mut">Câu ${i + 1}/${pool.length} · Viết từ có nghĩa:</p><h2>${esc(x.m)}</h2><p style="color:var(--pri);font-size:20px;margin-top:-6px">${esc(x.p)}</p><div class="strokes" id="vBox"></div><p id="vRes"></p><div class="row"><button class="btn sm line" id="vSkip">Bỏ qua</button></div></div>`;
       $('#vSkip').onclick = () => { grade(x.w, false); i++; i < pool.length ? step() : end(); };
       quizChars($('#vBox'), x.w, mist => { const n = [...x.w].filter(isHan).length; const ok = mist <= 2 * n; if (ok) sc++; grade(x.w, ok); $('#vRes').innerHTML = `<span class="tag ${ok ? 'ok' : 'bad'}">${ok ? 'Tốt lắm' : 'Cần luyện thêm'}: sai ${mist} nét</span> <span class="hz" style="font-size:22px">${esc(x.w)}</span>`; $('#vSkip').textContent = i < pool.length - 1 ? 'Câu tiếp' : 'Xem kết quả'; $('#vSkip').onclick = () => { i++; i < pool.length ? step() : end(); }; });
+    } else if (pMode === 'noi' || pMode === 'noicau') {
+      const e = splitEx(x.ex), isS = pMode === 'noicau';
+      pz.innerHTML = `<div class="card"><p class="small mut">Câu ${i + 1}/${pool.length} · Nghe mẫu, rồi bấm nút và đọc to${isS ? ' cả câu' : ''}</p><div id="pc"></div><p class="small">${esc(isS ? e.vi : x.m)}</p><div class="row" style="margin-top:12px"><button class="btn line" id="pNext">${i < pool.length - 1 ? 'Câu tiếp' : 'Xem kết quả'}</button></div></div>`;
+      let best = null;
+      pronCard($('#pc'), isS ? e.zh : x.w, isS ? e.py : x.p, v => { best = Math.max(best || 0, v); });
+      $('#pNext').onclick = () => { if (best == null && canListen()) { toast('Hãy đọc thử ít nhất một lần'); return; } const ok = (best || 0) >= .8; if (ok) sc++; grade(x.w, ok); i++; i < pool.length ? step() : end(); };
     } else {
       pz.innerHTML = `<div class="card"><p class="small mut">Câu ${i + 1}/${pool.length} · Đặt một câu tiếng Trung dùng từ:</p><div class="row" style="align-items:flex-end"><span class="hz" style="font-size:44px">${esc(x.w)}</span><span style="color:var(--pri)">${esc(x.p)}</span><span class="mut">${esc(x.m)}</span></div><textarea id="uIn" placeholder="Viết câu của bạn…" style="min-height:80px;margin-top:10px"></textarea><div class="row" style="margin-top:10px"><button class="btn" id="uOk">Nhờ Claude nhận xét</button><button class="btn line" id="uNext">${i < pool.length - 1 ? 'Câu tiếp' : 'Xem kết quả'}</button></div><div id="uOut" class="ex" style="display:none"></div></div>`;
       $('#uOk').onclick = () => askClaude(`Bạn là giáo viên tiếng Trung cho người Việt. Người học đặt câu với từ "${x.w}" (${x.p}, nghĩa: ${x.m}). Câu: "${$('#uIn').value}". Trả lời ngắn bằng tiếng Việt: câu đúng hay sai, sửa lại kèm pinyin nếu cần, và cho 1 câu mẫu (chữ Hán, pinyin, nghĩa). Kết thúc bằng dòng "KẾT QUẢ: ĐÚNG" hoặc "KẾT QUẢ: SAI".`, $('#uOut'), t => { const ok = /KẾT QUẢ:\s*ĐÚNG/i.test(t); if (ok) sc++; grade(x.w, ok); });
