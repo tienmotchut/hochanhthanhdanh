@@ -13,7 +13,7 @@ const mmss = s => `${Math.floor(s / 60)}:${pad(Math.max(0, Math.floor(s % 60)))}
 const shuffle = a => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 const pct = (a, b) => b ? Math.round(a / b * 100) : 0;
 const LET = 'ABCDE';
-const SEC = { QR: 'Quantitative', VR: 'Verbal', DI: 'Data Insights', MIX: 'Trộn', MY: 'Của tôi' };
+const SEC = { QR: 'Quantitative', VR: 'Verbal', DI: 'Data Insights', MIX: 'Trộn', MY: 'Của tôi', SH: 'Thư viện chung' };
 let toastT;
 const toast = m => { const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2600); };
 const modal = html => { $('#mbody').innerHTML = html; $('#modal').classList.add('show'); return $('#mbody'); };
@@ -78,9 +78,27 @@ async function loadBase(b) {
 /* Firebase (used on GitHub Pages, outside Claude) */
 const loadScript = src => new Promise((ok, err) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = err; document.head.appendChild(s); });
 const fbWrap = col => ({ // Firestore cannot hold nested arrays, so each document is stored as JSON text
-  limit: n => ({ get: async () => { const q = await col.limit(n).get(); return { empty: q.empty, docs: q.docs.map(d => ({ id: d.id, data: () => { const x = d.data(); try { return JSON.parse(x.v); } catch (e) { return null; } } })) }; } }),
+  limit: n => ({ get: async () => { const q = await col.limit(n).get(); return { empty: q.empty, docs: q.docs.map(d => ({ id: d.id, data: () => { const x = d.data(); if (!x || typeof x.v !== 'string') return null; try { return JSON.parse(x.v); } catch (e) { return null; } } })) }; } }),
   doc: id => ({ set: body => col.doc(id).set({ v: JSON.stringify(body), t: Date.now() }), delete: () => col.doc(id).delete() })
 });
+/* shared library: tests everyone can take, only the admin can change */
+let sharedCol = null;
+ST.shared = []; ST.admin = false;
+async function loadShared(col, admin) {
+  sharedCol = col; ST.admin = !!admin;
+  try { const q = await col.limit(500).get(); ST.shared = q.docs.map(d => { const v = d.data(); return v && v.qs ? { ...v, id: d.id, shared: true } : null; }).filter(Boolean); }
+  catch (e) { console.warn('shared', e); }
+}
+async function shareTest(t) {
+  if (!sharedCol || !ST.admin) return;
+  const id = t.shared ? t.id : 'sh-' + t.id.replace(/^test-/, '');
+  const body = { name: t.name, sec: t.sec, qs: t.qs, secs: t.secs, at: Date.now() };
+  try { await sharedCol.doc(id).set(JSON.parse(JSON.stringify(body))); ST.shared = ST.shared.filter(x => x.id !== id).concat([{ ...body, id, shared: true }]); toast('Đã chia sẻ "' + t.name + '" cho mọi người'); }
+  catch (e) { toast('Chưa chia sẻ được: ' + (e.code || e.message)); }
+}
+async function unshareTest(id) {
+  try { await sharedCol.doc(id).delete(); ST.shared = ST.shared.filter(x => x.id !== id); toast('Đã gỡ khỏi thư viện chung'); } catch (e) { toast('Chưa gỡ được: ' + (e.code || e.message)); }
+}
 async function initFirebase() {
   const btn = $('#authBtn');
   const V = 'https://www.gstatic.com/firebasejs/10.12.2/';
@@ -95,6 +113,9 @@ async function initFirebase() {
         btn.textContent = 'Đăng xuất'; btn.title = user.email || '';
         btn.onclick = async () => { await auth.signOut(); try { localStorage.removeItem(LS); } catch (e) { } location.reload(); };
         try { await loadBase(fbWrap(fs.collection('users').doc(user.uid).collection('items'))); ST.who = user.displayName || user.email; } catch (e) { console.warn(e); toast('Chưa tải được dữ liệu tài khoản'); }
+        const sh = fbWrap(fs.collection('shared'));
+        let admin = false; try { await fs.collection('shared').doc('_admin').set({ t: Date.now() }); admin = true; } catch (e) { }
+        await loadShared(sh, admin);
         if (!first) { ST.ready = true; updBank(); route(); }
       } else {
         btn.textContent = 'Đăng nhập'; btn.title = 'Đăng nhập bằng Google để lưu tiến trình trên mọi thiết bị';
@@ -111,7 +132,7 @@ async function initStore() {
     else {
       const [d, u] = await Promise.all([claude.use('db'), claude.use('user')]);
       const id = u ? await u.id() : null;
-      if (d && id) { db = d; await loadBase(db.collection('data/users/' + id)); }
+      if (d && id) { db = d; await loadBase(db.collection('data/users/' + id)); let own = false; try { own = await u.isOwner(); } catch (e) { } await loadShared(db.collection('shared'), own); }
     }
   } catch (e) { console.warn('store', e); }
   if (!ST.core.rew) ST.core.rew = JSON.parse(JSON.stringify(DEF_REW));
@@ -135,8 +156,8 @@ window.logAns = logAns;
 
 /* ---------- questions ---------- */
 const BANK = window.GMAT_BANK;
-const allTests = () => [...BANK.tests, ...items('test')];
-const getQ = id => BANK.questions.find(q => q.id === id) || items('test').flatMap(t => t.qs || []).find(q => q.id === id) || items('saved').map(s => s.q).find(q => q.id === id) || (ST.core.draft || []).find(q => q.id === id);
+const allTests = () => [...BANK.tests, ...ST.shared, ...items('test')];
+const getQ = id => BANK.questions.find(q => q.id === id) || items('test').concat(ST.shared).flatMap(t => t.qs || []).find(q => q.id === id) || items('saved').map(s => s.q).find(q => q.id === id) || (ST.core.draft || []).find(q => q.id === id);
 const QT = BANK.QTYPES, qt = BANK.qt;
 window.QT = QT; window.qt = qt;
 const tagsHTML = q => `<span class="tag">${SEC[q.sec] || q.sec}</span><span class="tag" style="background:var(--pri);color:#fff">${esc(QT[qt(q)] || '')}</span>${q.topic && !/Sufficiency|Analysis|Multi-Source|Interpretation/.test(q.topic) ? `<span class="tag">${esc(q.topic)}</span>` : ''}`;
@@ -368,21 +389,23 @@ views.gmat = root => {
   $('#impBtn').onclick = openImport;
   const gb = $('#gbody');
   if (gTab === 'tests') {
-    const list = allTests().filter(t => (gFilter === 'ALL' || (gFilter === 'MY' ? !t.builtin : t.sec === gFilter)) && (!gType || testQs(t).some(q => qt(q) === gType)));
-    const allQ = [...BANK.questions, ...items('test').flatMap(t => t.qs || [])];
+    const list = allTests().filter(t => (gFilter === 'ALL' || (gFilter === 'SH' ? t.shared : gFilter === 'MY' ? !t.builtin && !t.shared : t.sec === gFilter)) && (!gType || testQs(t).some(q => qt(q) === gType)));
+    const allQ = [...BANK.questions, ...items('test').concat(ST.shared).flatMap(t => t.qs || [])];
     const cnt = {}; allQ.forEach(q => { const k = qt(q); cnt[k] = (cnt[k] || 0) + 1; });
     const typeQs = gType ? allQ.filter(q => qt(q) === gType) : [];
     const best = {}; items('att').forEach(a => { best[a.testId] = Math.max(best[a.testId] || 0, pct(a.c, a.n)); });
-    gb.innerHTML = `<div class="row" style="margin-bottom:12px">${['ALL', 'QR', 'VR', 'DI', 'MIX', 'MY'].map(k => `<button class="chip ${gFilter === k ? 'on' : ''}" data-gf="${k}">${k === 'ALL' ? 'Tất cả' : SEC[k]}</button>`).join('')}</div>
+    gb.innerHTML = `<div class="row" style="margin-bottom:12px">${['ALL', 'QR', 'VR', 'DI', 'MIX', 'SH', 'MY'].map(k => `<button class="chip ${gFilter === k ? 'on' : ''}" data-gf="${k}">${k === 'ALL' ? 'Tất cả' : SEC[k]}</button>`).join('')}</div>
     <div class="row" style="margin-bottom:14px"><span class="small mut">Loại câu hỏi:</span>${Object.entries(QT).map(([k, n]) => `<button class="chip ${gType === k ? 'on' : ''}" data-qt="${k}">${esc(n)} <span class="mut small" style="margin-left:6px">${cnt[k] || 0}</span></button>`).join('')}</div>
     ${gType ? `<div class="card" style="margin-bottom:14px"><div class="row"><div><h3 style="margin:0">Luyện riêng ${esc(QT[gType])}</h3><p class="mut small" style="margin:4px 0 0">${typeQs.length} câu, ${Math.round(typeQs.reduce((t, q) => t + (BANK.secTime[q.sec] || 120), 0) / 60)} phút theo nhịp thi thật. Thứ tự câu được xáo trộn.</p></div><span class="sp"></span><button class="btn" id="drillType" ${typeQs.length ? '' : 'disabled'}>Bắt đầu</button></div></div>` : ''}
-    <div class="grid g3">${list.map(t => { const n = testQs(t).length; return `<div class="card tcard"><span class="tag">${SEC[t.sec] || 'Của tôi'}</span><h3>${esc(t.name)}</h3><div class="meta"><span>${n} câu</span><span>${Math.round(t.secs / 60)} phút</span>${best[t.id] != null ? `<span>Cao nhất ${best[t.id]}%</span>` : ''}</div><div class="row"><button class="btn sm" data-start="${esc(t.id)}">Bắt đầu</button>${t.builtin ? '' : `<button class="btn sm line" data-deltest="${esc(t.id)}">Xoá</button>`}</div></div>`; }).join('') || '<div class="empty">Chưa có đề trong mục này.</div>'}</div>
+    <div class="grid g3">${list.map(t => { const n = testQs(t).length; return `<div class="card tcard"><div class="row"><span class="tag">${SEC[t.sec] || 'Của tôi'}</span>${t.shared ? '<span class="tag ok">Thư viện chung</span>' : ''}</div><h3>${esc(t.name)}</h3><div class="meta"><span>${n} câu</span><span>${Math.round(t.secs / 60)} phút</span>${best[t.id] != null ? `<span>Cao nhất ${best[t.id]}%</span>` : ''}</div><div class="row"><button class="btn sm" data-start="${esc(t.id)}">Bắt đầu</button>${t.shared ? (ST.admin ? `<button class="btn sm line" data-unshare="${esc(t.id)}">Gỡ khỏi thư viện chung</button>` : '') : t.builtin ? '' : `${ST.admin ? `<button class="btn sm ghost" data-share="${esc(t.id)}">Chia sẻ cho mọi người</button>` : ''}<button class="btn sm line" data-deltest="${esc(t.id)}">Xoá</button>`}</div></div>`; }).join('') || '<div class="empty">Chưa có đề trong mục này.</div>'}</div>
     <p class="small mut" style="margin-top:16px">Đề thi thử chính thức miễn phí: <a href="https://www.mba.com/exam-prep/gmat-official-starter-kit-practice-exams-1-and-2-free">GMAT Official Starter Kit + Practice Exams 1 &amp; 2</a>. Làm xong hãy nhập điểm ở mục Dự báo để dự báo chính xác hơn.</p>`;
     gb.onclick = e => {
       const f = e.target.closest('[data-gf]'); if (f) { gFilter = f.dataset.gf; views.gmat(root); return; }
       const ty = e.target.closest('[data-qt]'); if (ty) { gType = gType === ty.dataset.qt ? '' : ty.dataset.qt; views.gmat(root); return; }
       if (e.target.closest('#drillType')) { const qs = shuffle(typeQs); startTest({ id: 'type-' + gType, name: 'Luyện ' + QT[gType], sec: qs[0].sec, qs, secs: qs.reduce((t, q) => t + (BANK.secTime[q.sec] || 120), 0) }); return; }
       const s = e.target.closest('[data-start]'); if (s) startTest(allTests().find(t => t.id === s.dataset.start));
+      const sh = e.target.closest('[data-share]'); if (sh) { shareTest(ST.items[sh.dataset.share]).then(() => views.gmat(root)); return; }
+      const us = e.target.closest('[data-unshare]'); if (us) { if (us.dataset.c) unshareTest(us.dataset.unshare).then(() => views.gmat(root)); else { us.dataset.c = 1; us.textContent = 'Bấm lần nữa để gỡ'; } return; }
       const d = e.target.closest('[data-deltest]'); if (d && d.dataset.confirm) { delItem(d.dataset.deltest); views.gmat(root); } else if (d) { d.dataset.confirm = 1; d.textContent = 'Bấm lần nữa để xoá'; }
     };
   } else if (gTab === 'saved') {
@@ -549,6 +572,7 @@ function openImport() {
   <div class="grid g2"><label class="f">Tên đề<input type="text" id="iName" value="Đề tự nhập ${fmtD(dkey())}"></label><label class="f">Thời gian (phút, để trống = tự tính)<input type="number" id="iMin" min="1"></label></div>
   <label class="f" style="margin-top:10px">Nội dung<textarea id="iTxt" placeholder="Section: Quant\nType: Problem Solving\nTopic: Phần trăm\nQ: A shirt costs $40 after a 20% discount. What was the original price?\nA) $45\nB) $48\nC) $50\nD) $52\nE) $60\nAnswer: C\nExplanation: 40 / 0.8 = 50\n---\nQ: ..."></textarea></label>
   <div class="row" style="margin-top:10px"><input type="file" id="iFile" accept=".txt,.csv,text/plain,text/csv"><span class="sp"></span><span id="iCount" class="small mut"></span></div>
+  ${ST.admin ? '<label class="row small" style="margin-top:10px"><input type="checkbox" id="iShare" style="width:20px;height:20px"> Chia sẻ luôn vào Thư viện chung cho mọi người</label>' : ''}
   <div class="row" style="margin-top:12px"><button class="btn" id="iOk">Tạo đề</button></div>`);
   const upd = () => { const n = parseImport($('#iTxt', m).value).length; $('#iCount', m).textContent = n ? `Nhận diện được ${n} câu` : ''; };
   $('#iTxt', m).oninput = upd;
@@ -559,7 +583,8 @@ function openImport() {
     const mins = +$('#iMin', m).value; const secs = mins > 0 ? mins * 60 : qs.reduce((t, q) => t + BANK.secTime[q.sec], 0);
     const big = JSON.stringify(qs).length > 200000;
     if (big) { toast('Đề quá lớn, hãy chia nhỏ (tối đa khoảng 150 câu mỗi đề).'); return; }
-    putItem({ kind: 'test', name: $('#iName', m).value || 'Đề tự nhập', sec: 'MY', qs, secs, at: Date.now() });
+    const nt = putItem({ kind: 'test', name: $('#iName', m).value || 'Đề tự nhập', sec: 'MY', qs, secs, at: Date.now() });
+    const shr = $('#iShare', m); if (shr && shr.checked) shareTest(nt).then(() => route());
     closeModal(); toast(`Đã tạo đề với ${qs.length} câu`); gTab = 'tests'; gFilter = 'MY'; location.hash = '#gmat'; route();
   };
 }
@@ -776,7 +801,7 @@ async function doSearch() {
   const groups = [];
   const tests = allTests().filter(t => t.name.toLowerCase().includes(s)).slice(0, 5).map(t => ({ l: t.name, a: () => startTest(t) }));
   if (tests.length) groups.push(['Đề GMAT', tests]);
-  const allQ = [...BANK.questions, ...items('test').flatMap(t => t.qs || [])];
+  const allQ = [...BANK.questions, ...items('test').concat(ST.shared).flatMap(t => t.qs || [])];
   const qs = allQ.filter(q => (q.q + ' ' + q.topic + ' ' + QT[qt(q)] + ' ' + (q.passage || '')).toLowerCase().includes(s)).slice(0, 6).map(q => ({ l: `${q.topic}: ${q.q.slice(0, 70)}`, a: () => { modal(qCard(q)); } }));
   if (qs.length) groups.push(['Câu hỏi', qs]);
   const vs = items('vocab').filter(v => (v.w + ' ' + (v.m || '')).toLowerCase().includes(s)).slice(0, 5).map(v => ({ l: `${v.w}: ${v.m || ''}`, a: () => { vMode = 'list'; location.hash = '#vocab'; } }));
