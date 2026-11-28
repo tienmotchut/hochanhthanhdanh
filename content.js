@@ -123,5 +123,9 @@ window.RADICALS = [
   ['大', '', 'dà', 'Đại', 'to lớn', 'Hình người dang rộng tay chân.', '天太夫'],
   ['小', '', 'xiǎo', 'Tiểu', 'nhỏ', 'Ba chấm nhỏ, chỉ vật nhỏ bé.', '少尖尘'],
   ['又', '', 'yòu', 'Hựu', 'lại; tay phải', 'Hình bàn tay phải. Thường chỉ hành động của tay.', '对友欢'],
-  ['页', '', 'yè', 'Hiệt', 'đầu', 'Hình cái đầu người. Chữ có 页 liên quan đến đầu, mặt.', '题颜顾']
+  ['页', '', 'yè', 'Hiệt', 'đầu', 'Hình cái đầu người. Chữ có 页 liên quan đến đầu, mặt.', '题颜顾'],
+  ['米', '', 'mǐ', 'Mễ', 'gạo, hạt', 'Hình những hạt gạo rơi quanh bông lúa. Chữ có 米 thường liên quan đến lương thực, hạt nhỏ.', '粮精糖'],
+  ['耳', '', 'ěr', 'Nhĩ', 'tai', 'Hình cái tai. Chữ có 耳 liên quan đến nghe, tai.', '取聪职'],
+  ['见', '', 'jiàn', 'Kiến', 'thấy, nhìn', 'Dạng giản của 見: con mắt trên đôi chân người, chỉ việc nhìn thấy.', '视觉观'],
+  ['白', '', 'bái', 'Bạch', 'trắng, rõ ràng', 'Hình ánh sáng trắng (hoặc hạt gạo trắng). Cũng làm phần âm trong nhiều chữ.', '的百皇']
 ];

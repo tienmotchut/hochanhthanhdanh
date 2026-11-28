@@ -33,12 +33,51 @@ function animate(el, text, size = 150) {
   });
 }
 /* speech */
-function speak(t, rate = .8) {
+/* voices: rank the Mandarin voices this device offers, best first; the learner can pick one */
+const VKEY = 'gh-zh-voice', RKEY = 'gh-zh-rate';
+const lsGet = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { } };
+function voiceScore(v) {
+  const id = (v.lang + ' ' + v.name).toLowerCase();
+  if (!/zh|cmn|chinese|普通话|中文|國語|国语/.test(id)) return -99;
+  let s = 0;
+  if (/zh[-_]cn|cmn|普通话|mandarin|国语/.test(id)) s += 6; else if (/zh[-_]tw/.test(id)) s += 1; else if (/zh[-_]hk|yue|cantonese|粤/.test(id)) s -= 20;
+  if (/natural|online|neural/.test(id)) s += 6;
+  if (/xiaoxiao|yunxi|xiaoyi|yunjian|xiaochen|xiaohan/.test(id)) s += 3;
+  if (/google/.test(id)) s += 5;
+  if (/premium|enhanced|增强|优化/.test(id)) s += 4;
+  if (/tingting|ting-ting|lilian|li-mu|meijia/.test(id)) s += 2;
+  if (/huihui|kangkang|yaoyao/.test(id)) s += 1;
+  return s;
+}
+const zhVoices = () => { try { return speechSynthesis.getVoices().filter(v => voiceScore(v) > -20).sort((a, b) => voiceScore(b) - voiceScore(a)); } catch (e) { return []; } };
+const pickVoice = () => { const vs = zhVoices(), want = lsGet(VKEY); return vs.find(v => v.voiceURI === want) || vs[0] || null; };
+try { speechSynthesis.onvoiceschanged = () => { const el = document.getElementById('voiceSel'); if (el) fillVoices(el); }; } catch (e) { }
+function fillVoices(sel) {
+  const vs = zhVoices(), cur = pickVoice();
+  sel.innerHTML = vs.length ? vs.map(v => `<option value="${esc(v.voiceURI)}" ${cur && v.voiceURI === cur.voiceURI ? 'selected' : ''}>${esc(v.name)} (${esc(v.lang)})${voiceScore(v) >= 11 ? ' · chất lượng cao' : ''}</option>`).join('') : '<option>Máy này chưa có giọng tiếng Trung</option>';
+}
+function speak(t, rate) {
   try {
-    const u = new SpeechSynthesisUtterance(t); u.lang = 'zh-CN'; u.rate = rate;
-    const v = speechSynthesis.getVoices().find(v => /zh[-_]CN|cmn|Chinese/i.test(v.lang + v.name)); if (v) u.voice = v;
+    const base = +(lsGet(RKEY) || .85);
+    const u = new SpeechSynthesisUtterance(t); u.lang = 'zh-CN'; u.rate = rate == null ? base : rate;
+    const v = pickVoice(); if (v) { u.voice = v; u.lang = v.lang; }
+    else toast('Máy này chưa có giọng đọc tiếng Trung. Xem hướng dẫn cài giọng ở đầu mục Tiếng Trung.');
     speechSynthesis.cancel(); speechSynthesis.speak(u);
   } catch (e) { toast('Trình duyệt này chưa hỗ trợ đọc tiếng Trung'); }
+}
+function voiceBox() {
+  const best = zhVoices()[0], good = best && voiceScore(best) >= 11;
+  return `<details class="card" style="margin-top:16px;padding:14px 18px" ${good ? '' : 'open'}><summary>Giọng đọc tiếng Trung${best ? ': ' + esc(pickVoice() ? pickVoice().name : '') : ''}</summary>
+  <div class="row" style="margin-top:10px"><select id="voiceSel" style="flex:1 1 280px"></select><label class="f" style="width:150px">Tốc độ<select id="rateSel">${[[.6, 'Chậm'], [.75, 'Hơi chậm'], [.85, 'Vừa'], [1, 'Bình thường']].map(([r, n]) => `<option value="${r}" ${+(lsGet(RKEY) || .85) === r ? 'selected' : ''}>${n}</option>`).join('')}</select></label><button class="btn sm" id="voiceTest">Nghe thử</button></div>
+  <p class="small mut" style="margin:10px 0 0">Giọng đọc lấy từ trình duyệt và máy của bạn, nên mỗi máy nghe khác nhau. Giọng chuẩn nhất thường là <b>Microsoft Xiaoxiao/Yunxi Online (Natural)</b> khi mở bằng Microsoft Edge, hoặc <b>Google 普通话</b> trên Chrome. ${good ? '' : 'Máy này chưa có giọng chất lượng cao: hãy mở web bằng Edge hoặc Chrome, hoặc cài thêm gói giọng nói tiếng Trung (Windows: Cài đặt → Thời gian và ngôn ngữ → Giọng nói → Thêm giọng nói → 中文(简体); iPhone/Mac: Cài đặt → Trợ năng → Nội dung được đọc → Giọng nói → Tiếng Trung, tải bản Nâng cao).'}</p></details>`;
+}
+function bindVoiceBox(root) {
+  const sel = root.querySelector('#voiceSel'); if (!sel) return;
+  fillVoices(sel);
+  sel.onchange = () => { lsSet(VKEY, sel.value); speak('你好，我们一起学习中文吧。'); };
+  root.querySelector('#rateSel').onchange = e => { lsSet(RKEY, e.target.value); speak('你好，我们一起学习中文吧。'); };
+  root.querySelector('#voiceTest').onclick = () => speak('你好，我们一起学习中文吧。');
 }
 /* pronunciation: listen to the learner and score each character */
 let DICT = null; // Claude dictation namespace, resolved ahead of the click
@@ -163,10 +202,11 @@ views.zh = async root => {
   setTrack('z');
   if (!DICT && window.claude) claude.use('dictation').then(d => { if (d) DICT = d; }).catch(() => { });
   const c = cards(), due = Object.entries(c).filter(([, v]) => (v.due || 0) <= Date.now());
-  root.innerHTML = `<div class="row"><div><h1>Tiếng Trung</h1><p class="mut" style="margin:0">48 bộ thủ và ${WORDS ? WORDS.length.toLocaleString('vi') : '4.698'} từ HSK 1–6 từ bảng của bạn, kèm thứ tự nét, cách nhớ và luyện tập.</p></div></div>
+  root.innerHTML = `<div class="row"><div><h1>Tiếng Trung</h1><p class="mut" style="margin:0">${RADICALS.length} bộ thủ và ${WORDS ? WORDS.length.toLocaleString('vi') : '4.698'} từ HSK 1–6 từ bảng của bạn, kèm thứ tự nét, cách nhớ và luyện tập.</p></div></div>
   <div class="kpis"><div class="kpi"><div class="v">${Object.keys(c).length}</div><div class="k">Từ trong thẻ ôn</div></div><div class="kpi"><div class="v">${due.length}</div><div class="k">Đến hạn ôn</div></div><div class="kpi"><div class="v">${Object.values(c).filter(v => v.box >= 4).length}</div><div class="k">Đã thuộc</div></div><div class="kpi"><div class="v">${(() => { const d = dayStatus('z'); return d.n ? Math.round(d.acc) + '%' : '–'; })()}</div><div class="k">Chính xác hôm nay</div></div></div>
-  <div class="seg" style="margin:16px 0">${[['rad', '48 bộ thủ'], ['hsk', 'Từ HSK 1–6'], ['learn', `Thẻ ôn (${due.length})`], ['prac', 'Luyện tập & kiểm tra']].map(([k, n]) => `<button data-zt="${k}" class="${tab === k ? 'on' : ''}">${n}</button>`).join('')}</div><div id="zb"><p class="mut">Đang tải dữ liệu…</p></div><p class="small mut" style="margin-top:24px">Dữ liệu thứ tự nét: <a href="https://github.com/chanind/hanzi-writer-data">hanzi-writer-data</a> (Arphic Public License, xem data/strokes/ARPHICPL.txt), vẽ bằng thư viện Hanzi Writer.</p>`;
+  <div class="seg" style="margin:16px 0">${[['rad', RADICALS.length + ' bộ thủ'], ['hsk', 'Từ HSK 1–6'], ['learn', `Thẻ ôn (${due.length})`], ['prac', 'Luyện tập & kiểm tra']].map(([k, n]) => `<button data-zt="${k}" class="${tab === k ? 'on' : ''}">${n}</button>`).join('')}</div>${voiceBox()}<div id="zb" style="margin-top:16px"><p class="mut">Đang tải dữ liệu…</p></div><p class="small mut" style="margin-top:24px">Dữ liệu thứ tự nét: <a href="https://github.com/chanind/hanzi-writer-data">hanzi-writer-data</a> (Arphic Public License, xem data/strokes/ARPHICPL.txt), vẽ bằng thư viện Hanzi Writer.</p>`;
   $('.seg', root).onclick = e => { const b = e.target.closest('[data-zt]'); if (b) { tab = b.dataset.zt; views.zh(root); } };
+  bindVoiceBox(root);
   const zb = $('#zb');
   try { await load(); } catch (e) { zb.innerHTML = '<div class="empty">Không tải được dữ liệu HSK. Tải lại trang để thử lại.</div>'; return; }
   if (tab === 'rad') {
