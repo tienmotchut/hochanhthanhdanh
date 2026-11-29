@@ -29,8 +29,9 @@ function animate(el, text, size = 150) {
   return [...text].filter(isHan).map(c => {
     const box = document.createElement('div'); box.className = 'sb'; box.style.width = box.style.height = size + 'px'; el.appendChild(box);
     const w = HanziWriter.create(box, c, writerOpts(size, { onLoadCharDataError: () => { box.innerHTML = `<div class="hz" style="font-size:${size * .7}px;text-align:center;line-height:${size}px">${esc(c)}</div>`; } }));
-    box.onclick = () => w.animateCharacter();
-    setTimeout(() => w.animateCharacter(), 300);
+    const play = () => { try { const p = w.animateCharacter(); if (p && p.catch) p.catch(() => { }); } catch (e) { } };
+    box.onclick = play;
+    setTimeout(play, 300);
     return w;
   });
 }
@@ -176,8 +177,9 @@ function quizChars(el, text, done) {
   const next = () => {
     if (k >= chars.length) { done(mist); return; }
     el.innerHTML = ''; const box = document.createElement('div'); box.className = 'sb'; box.style.width = box.style.height = '220px'; el.appendChild(box);
-    const w = HanziWriter.create(box, chars[k], writerOpts(220, { showCharacter: false, showOutline: k === 0 ? true : true, showHintAfterMisses: 2, highlightOnComplete: true }));
-    w.quiz({ onComplete: s => { mist += s.totalMistakes; k++; setTimeout(next, 600); } });
+    let skipped = false; const skip = () => { if (skipped) return; skipped = true; k++; next(); };
+    const w = HanziWriter.create(box, chars[k], writerOpts(220, { showCharacter: false, showOutline: true, showHintAfterMisses: 2, highlightOnComplete: true, onLoadCharDataError: skip }));
+    try { const p = w.quiz({ onComplete: s => { mist += s.totalMistakes; k++; setTimeout(next, 600); } }); if (p && p.catch) p.catch(skip); } catch (e) { skip(); }
   };
   if (!window.HanziWriter) { toast('Không tải được thư viện viết chữ'); return; }
   next();

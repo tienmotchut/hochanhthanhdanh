@@ -127,5 +127,6 @@ window.RADICALS = [
   ['米', '', 'mǐ', 'Mễ', 'gạo, hạt', 'Hình những hạt gạo rơi quanh bông lúa. Chữ có 米 thường liên quan đến lương thực, hạt nhỏ.', '粮精糖'],
   ['耳', '', 'ěr', 'Nhĩ', 'tai', 'Hình cái tai. Chữ có 耳 liên quan đến nghe, tai.', '取聪职'],
   ['见', '', 'jiàn', 'Kiến', 'thấy, nhìn', 'Dạng giản của 見: con mắt trên đôi chân người, chỉ việc nhìn thấy.', '视觉观'],
-  ['白', '', 'bái', 'Bạch', 'trắng, rõ ràng', 'Hình ánh sáng trắng (hoặc hạt gạo trắng). Cũng làm phần âm trong nhiều chữ.', '的百皇']
+  ['白', '', 'bái', 'Bạch', 'trắng, rõ ràng', 'Hình ánh sáng trắng (hoặc hạt gạo trắng). Cũng làm phần âm trong nhiều chữ.', '的百皇'],
+  ['牛', '牜', 'niú', 'Ngưu', 'con trâu, con bò', 'Hình đầu con trâu nhìn từ phía trước, có hai sừng. Khi đứng bên trái chữ thì viết thành 牜, nét ngang cuối hất lên (như trong 物, 特).', '物特牵']
 ];
