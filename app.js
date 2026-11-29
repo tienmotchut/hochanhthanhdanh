@@ -110,6 +110,7 @@ async function initFirebase() {
     let first = true;
     auth.onAuthStateChanged(async user => {
       if (user) {
+        window.FB = { fs, user };
         btn.textContent = 'Đăng xuất'; btn.title = user.email || '';
         btn.onclick = async () => { await auth.signOut(); try { localStorage.removeItem(LS); } catch (e) { } location.reload(); };
         try { await loadBase(fbWrap(fs.collection('users').doc(user.uid).collection('items'))); ST.who = user.displayName || user.email; } catch (e) { console.warn(e); toast('Chưa tải được dữ liệu tài khoản'); }
@@ -119,6 +120,7 @@ async function initFirebase() {
         initRank(fbWrap(fs.collection('ranking')), user.uid, null);
         if (!first) { ST.ready = true; updBank(); route(); }
       } else {
+        window.FB = null;
         btn.textContent = 'Đăng nhập'; btn.title = 'Đăng nhập bằng Google để lưu tiến trình trên mọi thiết bị';
         btn.onclick = () => auth.signInWithPopup(new firebase.auth.GoogleAuthProvider()).catch(e => toast('Đăng nhập chưa được: ' + (e.message || e.code)));
       }
@@ -523,7 +525,8 @@ function startTest(t) {
     const now = Date.now(), dt = (now - R.last) / 1000; R.last = now;
     R.left -= dt; R.tq[R.i] += dt; lastAct = now;
     const c = $('#clock'); if (c) { c.textContent = mmss(Math.max(0, R.left)); c.classList.toggle('low', R.left < 60); }
-    if (R.left <= 0) { toast('Hết giờ! Bài đã được nộp.'); submit(true); }
+    if (!R.w5 && R.t.secs >= 900 && R.left <= 300 && R.left > 0) { R.w5 = 1; window.NT && NT.fire('Còn 5 phút', 'Bài “' + R.t.name + '” sắp hết giờ. Ưu tiên câu dễ, đoán thông minh câu khó.', 'alarm', 'timer'); }
+    if (R.left <= 0) { window.NT && NT.fire('Hết giờ!', 'Bài “' + R.t.name + '” đã được nộp tự động.', 'alarm', 'timer'); toast('Hết giờ! Bài đã được nộp.'); submit(true); }
   }, 500);
   drawQ();
 }

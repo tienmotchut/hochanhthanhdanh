@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Học GMAT & HSK</title>
+<link rel="icon" href="icon-192.png"><link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="apple-touch-icon.png"><meta name="theme-color" content="#0b63c1"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Học GMAT">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Lexend:wght@400;500;600;700&family=Noto+Serif+SC:wght@500;700&display=swap" rel="stylesheet">
@@ -182,6 +183,7 @@ details summary{cursor:pointer;color:var(--pri);font-weight:500}
 .search{flex:1 1 100%;order:3}main{padding-bottom:100px}}
 @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mut)}.stack td:empty{display:none}.hbar{grid-template-columns:minmax(0,110px) minmax(0,1fr) 44px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+#ntBanner{position:fixed;left:50%;top:14px;transform:translate(-50%,-140%);transition:transform .35s;z-index:90;background:var(--card);border:1px solid var(--line);border-left:5px solid var(--pri);box-shadow:var(--sh);border-radius:14px;padding:12px 44px 12px 16px;display:grid;gap:2px;width:min(440px,calc(100vw - 24px))}#ntBanner.show{transform:translate(-50%,0)}#ntBanner.nt-win{border-left-color:#d4a017}#ntBanner.nt-alarm{border-left-color:#d64545}#ntBanner span{font-size:14px;color:var(--mut)}#ntBanner button{position:absolute;right:8px;top:8px;border:0;background:transparent;font-size:20px;width:32px;height:32px;cursor:pointer;color:var(--mut)}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>
@@ -212,5 +214,6 @@ details summary{cursor:pointer;color:var(--pri);font-weight:500}
 <script src="content.js"></script>
 <script src="app.js"></script>
 <script src="zh.js"></script>
+<script src="notify.js"></script>
 </body>
 </html>

@@ -8,3 +8,7 @@ window.FIREBASE_CONFIG = {
   messagingSenderId: "187332039466",
   appId: "1:187332039466:web:640bdfe70f2405c8f1c453"
 };
+
+/* Khoá công khai Web Push (Firebase → Cài đặt dự án → Cloud Messaging → Web Push certificates → Key pair).
+   Dán vào giữa hai dấu nháy để bật nhắc học trên điện thoại khi đã tắt web. */
+window.FIREBASE_VAPID = "";

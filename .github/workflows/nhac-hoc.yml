@@ -1,0 +1,22 @@
+name: Nhắc học
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+jobs:
+  remind:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Cài thư viện
+        run: npm install --no-save --no-audit --no-fund firebase-admin@12
+      - name: Gửi nhắc học
+        env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+        run: |
+          if [ -z "$FIREBASE_SA" ]; then echo "Chưa có secret FIREBASE_SA, bỏ qua."; exit 0; fi
+          node tools/remind.js
