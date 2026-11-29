@@ -116,6 +116,7 @@ async function initFirebase() {
         const sh = fbWrap(fs.collection('shared'));
         let admin = false; try { await fs.collection('shared').doc('_admin').set({ t: Date.now() }); admin = true; } catch (e) { }
         await loadShared(sh, admin);
+        initRank(fbWrap(fs.collection('ranking')), user.uid, null);
         if (!first) { ST.ready = true; updBank(); route(); }
       } else {
         btn.textContent = 'Đăng nhập'; btn.title = 'Đăng nhập bằng Google để lưu tiến trình trên mọi thiết bị';
@@ -132,7 +133,7 @@ async function initStore() {
     else {
       const [d, u] = await Promise.all([claude.use('db'), claude.use('user')]);
       const id = u ? await u.id() : null;
-      if (d && id) { db = d; await loadBase(db.collection('data/users/' + id)); let own = false; try { own = await u.isOwner(); } catch (e) { } await loadShared(db.collection('shared'), own); }
+      if (d && id) { db = d; await loadBase(db.collection('data/users/' + id)); let own = false; try { own = await u.isOwner(); } catch (e) { } await loadShared(db.collection('shared'), own); initRank(db.collection('rank'), id, u); }
     }
   } catch (e) { console.warn('store', e); }
   if (!ST.core.rew) ST.core.rew = JSON.parse(JSON.stringify(DEF_REW));
@@ -184,6 +185,76 @@ function route() {
 }
 addEventListener('hashchange', route);
 window.route = route;
+/* ---------- leaderboard: each member publishes a small summary, everyone can read ---------- */
+const RK = { col: null, me: null, user: null, list: [], err: '', last: '' };
+window.RK = RK;
+function rankSummary() {
+  const d = ST.core.daily, d7 = {};
+  const now = new Date();
+  for (let i = 0; i < 7; i++) { const x = new Date(now); x.setDate(now.getDate() - i); const k = dkey(x), v = d[k]; if (v) d7[k] = (v.g || 0) + (v.z || 0); }
+  let tot = 0, ac = 0, an = 0, days = 0;
+  for (const k in d) { const v = d[k]; const s = (v.g || 0) + (v.z || 0); tot += s; if (s >= 60) days++; ac += (v.gc || 0) + (v.zc || 0); an += (v.gn || 0) + (v.zn || 0); }
+  const zc = Object.keys((ST.zh && ST.zh.cards) || {}).length;
+  return { nick: ST.core.nick || '', name: ST.who || '', d7, tot, st: streak(), days, ac, an, zc, t: Date.now() };
+}
+const rankWeek = r => { const now = new Date(); let s = 0; for (let i = 0; i < 7; i++) { const x = new Date(now); x.setDate(now.getDate() - i); s += (r.d7 && r.d7[dkey(x)]) || 0; } return s; };
+const rankStreak = r => { const age = Math.floor((Date.now() - (r.t || 0)) / 864e5); return age <= 1 ? (r.st || 0) : 0; };
+async function pushRank(force) {
+  if (!RK.col || !RK.me) return;
+  try {
+    if (ST.core.noRank) { if (RK.last !== 'hidden') { await RK.col.doc(RK.me).delete(); RK.last = 'hidden'; } return; }
+    const body = rankSummary(), sig = JSON.stringify({ ...body, t: 0 });
+    if (!force && sig === RK.last) return;
+    await RK.col.doc(RK.me).set(body); RK.last = sig;
+  } catch (e) { console.warn('rank', e); RK.err = e.code || e.message || 'error'; }
+}
+async function loadRank() {
+  if (!RK.col) return;
+  try {
+    const q = await RK.col.limit(500).get(); RK.err = '';
+    RK.list = q.docs.map(d => { const v = d.data(); return v && typeof v.tot === 'number' ? { ...v, id: d.id } : null; }).filter(Boolean);
+    if (RK.user && RK.user.profiles) { try { const ps = await RK.user.profiles(RK.list.map(r => r.id)); RK.list.forEach(r => { r.pname = (ps[r.id] && ps[r.id].name) || ''; }); } catch (e) { } }
+  } catch (e) { console.warn('rank load', e); RK.err = e.code || e.message || 'error'; }
+}
+function initRank(col, me, user) {
+  RK.col = col; RK.me = me; RK.user = user || null;
+  pushRank(true);
+  setInterval(() => { if (!document.hidden) pushRank(); }, 120000);
+  addEventListener('visibilitychange', () => { if (document.hidden) pushRank(); });
+}
+let rkSort = 'wk';
+views.rank = async root => {
+  const M = [['wk', 'Tuần này'], ['tot', 'Tổng thời gian'], ['st', 'Chuỗi ngày'], ['ac', 'Câu đúng']];
+  root.innerHTML = `<h1>Bảng xếp hạng</h1><p class="mut" style="margin-top:0">Xếp hạng các thành viên đang học trên web. Thời gian học chỉ tính lúc bạn đang thao tác trên trang.</p><div id="rkBody"><div class="empty">Đang tải bảng xếp hạng…</div></div>`;
+  if (!RK.col) {
+    $('#rkBody', root).innerHTML = `<div class="empty">${window.FIREBASE_CONFIG && window.FIREBASE_CONFIG.apiKey && !window.claude ? 'Bấm <b>Đăng nhập</b> ở góc trên để vào bảng xếp hạng cùng mọi người.' : 'Bảng xếp hạng cần đăng nhập để lưu tiến trình.'}</div>`;
+    return;
+  }
+  await pushRank(); await loadRank();
+  if (location.hash.slice(1).split('-')[0] !== 'rank') return;
+  const body = $('#rkBody', root);
+  const val = (r, k) => k === 'wk' ? rankWeek(r) : k === 'st' ? rankStreak(r) : r[k] || 0;
+  const name = r => r.nick || r.pname || r.name || 'Thành viên';
+  const list = [...RK.list].sort((a, b) => val(b, rkSort) - val(a, rkSort) || rankWeek(b) - rankWeek(a));
+  const medal = i => ['🥇', '🥈', '🥉'][i] || (i + 1);
+  const myIdx = list.findIndex(r => r.id === RK.me);
+  const me = myIdx >= 0 ? list[myIdx] : null;
+  body.innerHTML = `
+    ${RK.err ? `<div class="card" style="border-color:#e5a3a3;margin-bottom:12px"><b>Chưa đọc hoặc ghi được bảng xếp hạng</b> (${esc(RK.err)}). ${window.claude ? '' : 'Bạn cần thêm quy tắc <code>ranking</code> vào Firestore Rules (xem hướng dẫn trong tin nhắn).'}</div>` : ''}
+    ${me ? `<div class="kpis" style="margin-top:0"><div class="kpi"><div class="v">#${myIdx + 1}</div><div class="k">Hạng của bạn / ${list.length} người</div></div><div class="kpi"><div class="v">${fmtMin(rankWeek(me))}</div><div class="k">Học 7 ngày qua</div></div><div class="kpi"><div class="v">${rankStreak(me)} ngày</div><div class="k">Chuỗi hiện tại</div></div><div class="kpi"><div class="v">${me.ac || 0}</div><div class="k">Câu trả lời đúng</div></div></div>` : ''}
+    <div class="row" style="margin:16px 0 10px"><div class="seg" id="rkSeg">${M.map(([k, n]) => `<button data-rk="${k}" class="${rkSort === k ? 'on' : ''}">${n}</button>`).join('')}</div><span class="sp"></span><button class="btn sm line" id="rkRe">Làm mới</button></div>
+    ${list.length ? `<div class="card" style="padding:6px 14px"><div class="scroll"><table class="stack"><thead><tr><th>Hạng</th><th>Thành viên</th><th class="n">7 ngày qua</th><th class="n">Tổng thời gian</th><th class="n">Chuỗi</th><th class="n">Câu đúng</th><th class="n">Chính xác</th><th class="n">Thẻ tiếng Trung</th></tr></thead><tbody>
+      ${list.map((r, i) => `<tr${r.id === RK.me ? ' style="background:var(--soft);font-weight:600"' : ''}><td><span style="font-size:${i < 3 ? 20 : 15}px">${medal(i)}</span></td><td>${esc(name(r))}${r.id === RK.me ? ' <span class="tag">Bạn</span>' : ''}</td><td class="n">${fmtMin(rankWeek(r))}</td><td class="n">${fmtMin(r.tot || 0)}</td><td class="n">${rankStreak(r)} ngày</td><td class="n">${r.ac || 0}</td><td class="n">${r.an ? Math.round((r.ac || 0) / r.an * 100) + '%' : '–'}</td><td class="n">${r.zc || 0}</td></tr>`).join('')}
+    </tbody></table></div></div>` : '<div class="empty">Chưa có ai trên bảng xếp hạng. Hãy học vài phút để ghi tên đầu tiên nhé!</div>'}
+    <div class="card" style="margin-top:14px"><h3 style="margin-top:0">Tên hiển thị của bạn</h3>
+      <div class="row"><input type="text" id="rkNick" maxlength="30" placeholder="${esc(me ? (me.pname || me.name || 'Tên của bạn') : 'Tên của bạn')}" value="${esc(ST.core.nick || '')}" style="max-width:280px"><button class="btn sm" id="rkSave">Lưu tên</button></div>
+      <label class="row small" style="margin-top:10px;gap:8px"><input type="checkbox" id="rkHide" ${ST.core.noRank ? 'checked' : ''}> Ẩn tôi khỏi bảng xếp hạng</label>
+      <p class="small mut" style="margin-bottom:0">Bảng chỉ hiện tên, thời gian học, chuỗi ngày, số câu đúng và số thẻ. Nội dung bài làm, từ vựng và đề của bạn vẫn riêng tư.</p></div>`;
+  $('#rkSeg', body).onclick = e => { const b = e.target.closest('[data-rk]'); if (b) { rkSort = b.dataset.rk; views.rank(root); } };
+  $('#rkRe', body).onclick = () => views.rank(root);
+  $('#rkSave', body).onclick = async () => { ST.core.nick = $('#rkNick', body).value.trim().slice(0, 30); S.saveCore(); await pushRank(true); toast('Đã lưu tên hiển thị'); views.rank(root); };
+  $('#rkHide', body).onchange = async e => { ST.core.noRank = e.target.checked; S.saveCore(); await pushRank(true); toast(ST.core.noRank ? 'Đã ẩn bạn khỏi bảng xếp hạng' : 'Bạn đã có mặt trên bảng xếp hạng'); views.rank(root); };
+};
 
 /* ---------- streak / heat ---------- */
 const dayTot = (d, k) => !d ? 0 : k === 'g' ? d.g : k === 'z' ? d.z : (d.g || 0) + (d.z || 0);
