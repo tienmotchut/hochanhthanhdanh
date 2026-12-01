@@ -71,7 +71,7 @@ function speak(t, rate) {
 }
 function voiceBox() {
   const best = zhVoices()[0], good = best && voiceScore(best) >= 11;
-  return `<details class="card" style="margin-top:16px;padding:14px 18px" ${good ? '' : 'open'}><summary>Giọng đọc tiếng Trung${best ? ': ' + esc(pickVoice() ? pickVoice().name : '') : ''}</summary>
+  return `<details class="card vbox" style="margin-top:16px;padding:14px 18px" ${good ? '' : 'open'}><summary>Giọng đọc tiếng Trung${best ? ': ' + esc(pickVoice() ? pickVoice().name : '') : ''}</summary>
   <div class="row" style="margin-top:10px"><select id="voiceSel" style="flex:1 1 280px"></select><label class="f" style="width:150px">Tốc độ<select id="rateSel">${[[.6, 'Chậm'], [.75, 'Hơi chậm'], [.85, 'Vừa'], [1, 'Bình thường']].map(([r, n]) => `<option value="${r}" ${+(lsGet(RKEY) || .85) === r ? 'selected' : ''}>${n}</option>`).join('')}</select></label><button class="btn sm" id="voiceTest">Nghe thử</button></div>
   <p class="small mut" style="margin:10px 0 0">Giọng đọc lấy từ trình duyệt và máy của bạn, nên mỗi máy nghe khác nhau. Giọng chuẩn nhất thường là <b>Microsoft Xiaoxiao/Yunxi Online (Natural)</b> khi mở bằng Microsoft Edge, hoặc <b>Google 普通话</b> trên Chrome. ${good ? '' : 'Máy này chưa có giọng chất lượng cao: hãy mở web bằng Edge hoặc Chrome, hoặc cài thêm gói giọng nói tiếng Trung (Windows: Cài đặt → Thời gian và ngôn ngữ → Giọng nói → Thêm giọng nói → 中文(简体); iPhone/Mac: Cài đặt → Trợ năng → Nội dung được đọc → Giọng nói → Tiếng Trung, tải bản Nâng cao).'}</p></details>`;
 }
@@ -296,20 +296,20 @@ function practice(zb, root) {
   const end = () => { pz.innerHTML = `<div class="card" style="text-align:center"><h2>Đúng ${sc}/${pool.length} (${pct(sc, pool.length)}%)</h2><p class="mut">Kết quả đã tính vào độ chính xác hôm nay và phần thưởng.</p><button class="btn" id="again">Làm bài mới</button></div>`; $('#again').onclick = () => practice(zb, root); };
   const mcq = (prompt, opts, correct, after) => {
     pz.innerHTML = `<div class="card"><p class="small mut">Câu ${i + 1}/${pool.length}</p>${prompt}<div class="choices">${opts.map((o, k) => `<button class="choice" data-k="${k}"><b>${'ABCD'[k]}</b><span class="${o.hz ? 'hz' : ''}" style="${o.hz ? 'font-size:22px' : ''}">${esc(o.t)}</span></button>`).join('')}</div><div id="pAfter"></div></div>`;
-    pz.onclick = e => { const b = e.target.closest('[data-k]'); if (!b || pz.dataset.lock) return; pz.dataset.lock = 1; const ok = +b.dataset.k === correct; if (ok) sc++; b.classList.add(ok ? 'right' : 'wrong'); $$('[data-k]', pz)[correct].classList.add('right'); after(ok); $('#pAfter').innerHTML = `<div class="row" style="margin-top:12px"><button class="btn" id="pNext">${i < pool.length - 1 ? 'Câu tiếp' : 'Xem kết quả'}</button></div>`; $('#pNext').onclick = () => { delete pz.dataset.lock; i++; i < pool.length ? step() : end(); }; };
+    pz.onclick = e => { const b = e.target.closest('[data-k]'); if (!b || pz.dataset.lock) return; pz.dataset.lock = 1; $$('[data-nospk]', pz).forEach(n => n.removeAttribute('data-nospk')); const ok = +b.dataset.k === correct; if (ok) sc++; b.classList.add(ok ? 'right' : 'wrong'); $$('[data-k]', pz)[correct].classList.add('right'); after(ok); $('#pAfter').innerHTML = `<div class="row" style="margin-top:12px"><button class="btn" id="pNext">${i < pool.length - 1 ? 'Câu tiếp' : 'Xem kết quả'}</button></div>`; $('#pNext').onclick = () => { delete pz.dataset.lock; i++; i < pool.length ? step() : end(); }; };
   };
   const distract = (x, key) => { const seen = new Set([x[key]]); const out = []; for (const w of shuffle(src.length >= 8 ? src : WORDS.filter(w => w.l === x.l))) { if (!seen.has(w[key])) { seen.add(w[key]); out.push(w); } if (out.length === 3) break; } return out; };
   const step = () => {
     const x = pool[i];
     if (pMode === 'nghia' || pMode === 'pinyin') {
       const key = pMode === 'nghia' ? 'm' : 'p'; const opts = shuffle([x, ...distract(x, key)]);
-      mcq(`<div class="hz" style="font-size:56px">${esc(x.w)}</div><p class="mut">${pMode === 'nghia' ? 'Từ này nghĩa là gì?' : 'Đọc từ này thế nào?'}</p>`, opts.map(o => ({ t: o[key] })), opts.indexOf(x), ok => { grade(x.key || x.w, ok); speak(x.w); });
+      mcq(`<div class="hz" style="font-size:56px"${pMode === 'pinyin' ? ' data-nospk' : ''}>${esc(x.w)}</div><p class="mut">${pMode === 'nghia' ? 'Từ này nghĩa là gì?' : 'Đọc từ này thế nào?'}</p>`, opts.map(o => ({ t: o[key] })), opts.indexOf(x), ok => { grade(x.key || x.w, ok); speak(x.w); });
     } else if (pMode === 'cau') {
       const e = splitEx(x.ex); const opts = shuffle([x, ...distract(x, 'w')]);
-      mcq(`<p class="mut">Chọn từ điền vào chỗ trống:</p><div class="hz brushable" style="font-size:26px;line-height:1.6">${esc(e.zh.split(x.w).join('＿＿'))}</div><p class="small">${esc(e.vi)}</p>`, opts.map(o => ({ t: o.w, hz: true })), opts.indexOf(x), ok => { grade(x.key || x.w, ok); $('#pAfter').insertAdjacentHTML('beforebegin', `<p class="small" style="color:var(--pri)">${esc(e.py)}</p>`); });
+      mcq(`<p class="mut">Chọn từ điền vào chỗ trống:</p><div class="hz brushable" id="cauS" data-nospk style="font-size:26px;line-height:1.6">${esc(e.zh.split(x.w).join('＿＿'))}</div><p class="small">${esc(e.vi)}</p>`, opts.map(o => ({ t: o.w, hz: true })), opts.indexOf(x), ok => { grade(x.key || x.w, ok); const cs = $('#cauS'); if (cs) cs.innerHTML = e.zh.split(x.w).map(esc).join(`<b style="color:var(--pri)">${esc(x.w)}</b>`); $('#pAfter').insertAdjacentHTML('beforebegin', `<p class="small" style="color:var(--pri)">${esc(e.py)}</p>`); });
     } else if (pMode === 'doc') {
       const e = splitEx(x.ex);
-      pz.innerHTML = `<div class="card"><p class="small mut">Câu ${i + 1}/${pool.length} · Đọc to câu sau, tự dịch, rồi bấm hiện đáp án</p><div class="hz brushable" style="font-size:28px;line-height:1.7">${esc(e.zh)}</div><div class="row" style="margin-top:10px"><button class="btn sm ghost" id="dSp">Nghe</button><button class="btn sm" id="dShow">Hiện pinyin & nghĩa</button></div><div id="dAns"></div></div>`;
+      pz.innerHTML = `<div class="card"><p class="small mut">Câu ${i + 1}/${pool.length} · Đọc to câu sau, tự dịch, rồi bấm hiện đáp án</p><div class="hz brushable" data-nospk style="font-size:28px;line-height:1.7">${esc(e.zh)}</div><div class="row" style="margin-top:10px"><button class="btn sm ghost" id="dSp">Nghe</button><button class="btn sm" id="dShow">Hiện pinyin & nghĩa</button></div><div id="dAns"></div></div>`;
       $('#dSp').onclick = () => speak(e.zh);
       $('#dShow').onclick = () => { $('#dAns').innerHTML = `<div class="ex"><div style="color:var(--pri)">${esc(e.py)}</div><div>${esc(e.vi)}</div><div class="small mut" style="margin-top:6px">Từ trọng tâm: <span class="hz">${esc(x.w)}</span> ${esc(x.p)}: ${esc(x.m)}</div></div><div class="row" style="margin-top:10px"><button class="btn line" id="dNo">Chưa hiểu hết</button><button class="btn" id="dYes">Đã hiểu</button></div>`; const go = ok => { if (ok) sc++; grade(x.key || x.w, ok); i++; i < pool.length ? step() : end(); }; $('#dYes').onclick = () => go(true); $('#dNo').onclick = () => go(false); };
     } else if (pMode === 'viet') {
@@ -337,7 +337,34 @@ function practice(zb, root) {
   };
   step();
 }
-window.ZH = { search, addCard: w => { if (!BYW) { load(); return false; } return addCard(w); }, detail, load };
+/* read-aloud buttons: every Chinese phrase in questions, explanations and lists gets a small speaker */
+const SPK_SKIP = '.vbox,button,a,textarea,input,select,option,script,style,svg,.sb,[data-nospk],.zspk,#heatCard,label';
+const SPK_ICON = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5L6 9H2v6h4l5 4z"/><path d="M15.5 8.5a5 5 0 010 7"/><path d="M19 5a10 10 0 010 14"/></svg>';
+const zhOnly = t => (t.replace(/[＿_]+/g, '，').match(/[㐀-鿿豈-﫿　-〿！-～0-9%]+/g) || []).join(' ').replace(/^[\s　-〿！-／]+/, '').trim();
+function addSpeakers(root) {
+  if (!root) return;
+  const tw = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, { acceptNode: n => /[㐀-鿿]/.test(n.nodeValue) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP });
+  const els = new Set();
+  for (let n; (n = tw.nextNode());) {
+    let el = n.parentElement; if (!el || el.closest(SPK_SKIP)) continue;
+    // speak the whole sentence when the Chinese is split across highlight spans
+    while (el.parentElement && /^(SPAN|B|I|EM|STRONG|MARK|U|RUBY|RT)$/.test(el.tagName) && el.parentElement !== root && !el.parentElement.closest(SPK_SKIP)) el = el.parentElement;
+    if (el.dataset.spk) continue;
+    els.add(el);
+  }
+  for (const el of els) {
+    const t = zhOnly(el.textContent); if (!t || !/[㐀-鿿]/.test(t)) continue;
+    el.dataset.spk = 1;
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'zspk'; b.title = 'Nghe: ' + t; b.setAttribute('aria-label', 'Nghe đọc ' + t); b.innerHTML = SPK_ICON;
+    b.onclick = e => { e.preventDefault(); e.stopPropagation(); speak(zhOnly(el.textContent) || t); };
+    el.appendChild(b);
+  }
+}
+let spkT = null;
+const spkScan = () => { clearTimeout(spkT); spkT = setTimeout(() => ['#view', '#runner', '#modal'].forEach(s => addSpeakers(document.querySelector(s))), 120); };
+new MutationObserver(spkScan).observe(document.body, { childList: true, subtree: true });
+spkScan();
+window.ZH = { speak, search, addCard: w => { if (!BYW) { load(); return false; } return addCard(w); }, detail, load };
 route();
 initStore();
 }
